@@ -8,17 +8,30 @@ st.title("Aplikasi Raport Praktek Keislaman")
 st.subheader("MI Insan Kamil - Kelas I D")
 st.markdown("---")
 
+# Menggunakan cache agar file Excel tidak dibaca ulang dari nol setiap kali dropdown diubah
+@st.cache_data
+def load_database(file):
+    # Membaca data siswa dari sheet 'database'
+    db_df = pd.read_excel(file, sheet_name='database', header=1)
+
+    # PERBAIKAN: Bersihkan nama kolom dari spasi tersembunyi agar tidak error
+    db_df.columns = db_df.columns.astype(str).str.strip().str.upper()
+
+    # Membersihkan data (hanya mengambil baris yang memiliki NAMA)
+    db_df = db_df.dropna(subset=['NAMA'])
+    return db_df
+
+@st.cache_data
+def load_raport(file, sheet_name):
+    # Membaca sheet raport siswa tanpa mengubah bentuk aslinya
+    return pd.read_excel(file, sheet_name=sheet_name, header=None)
+
 # Mengunggah File
 uploaded_file = st.file_uploader("Unggah File Excel Raport Anda (1D nilai keislaman.xlsx)", type=['xlsx'])
 
 if uploaded_file is not None:
     try:
-        # Membaca data siswa dari sheet 'database'
-        # header=1 digunakan karena baris ke-0 berisi judul 'PUSAT DATA SISWA'
-        db_df = pd.read_excel(uploaded_file, sheet_name='database', header=1)
-        
-        # Membersihkan data (hanya mengambil baris yang memiliki Nama)
-        db_df = db_df.dropna(subset=['NAMA'])
+        db_df = load_database(uploaded_file)
         
         # Membuat kamus data untuk pilihan dropdown (No Absen: Nama)
         siswa_dict = dict(zip(db_df['NO'], db_df['NAMA']))
@@ -41,11 +54,24 @@ if uploaded_file is not None:
             
         if tampilkan:
             st.markdown("---")
-            # Excel menggunakan nama sheet berdasarkan nomor urut (1, 2, 3...) atau 'abk 1'
-            sheet_name = str(int(selected_no)) 
             
-            # Membaca sheet raport siswa yang dipilih tanpa mengubah bentuk aslinya
-            raport_df = pd.read_excel(uploaded_file, sheet_name=sheet_name, header=None)
+            # Pengecekan nama sheet menggunakan ExcelFile untuk melihat sheet yang tersedia
+            xls = pd.ExcelFile(uploaded_file)
+            available_sheets = xls.sheet_names
+            
+            # Menentukan nama sheet target (Mencoba format angka dulu)
+            target_sheet = str(int(selected_no))
+            
+            # Jika target_sheet tidak ada, cek apakah ada sheet 'abk 1' dll untuk siswa tertentu
+            # Anda bisa menyesuaikan logika ini jika "abk 1" memiliki nomor absen spesifik
+            if target_sheet not in available_sheets:
+                if 'abk 1' in available_sheets: 
+                    target_sheet = 'abk 1'
+                else:
+                    st.error(f"Sheet untuk absen {int(selected_no)} tidak ditemukan di dalam file Excel.")
+                    st.stop()
+            
+            raport_df = load_raport(uploaded_file, target_sheet)
             
             st.success(f"Menampilkan Raport: **{siswa_dict[selected_no]}**")
             
@@ -55,4 +81,4 @@ if uploaded_file is not None:
             st.info("💡 File Excel asli Anda sama sekali tidak terubah dan bentuk raport tetap aman di dalam file sumber.")
             
     except Exception as e:
-        st.error(f"Terjadi kesalahan saat membaca file. Pastikan format file sesuai. (Error: {e})")
+        st.error(f"Terjadi kesalahan saat membaca file. Pastikan format file sesuai.\n\nDetail Error: `{e}`")
